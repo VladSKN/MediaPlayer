@@ -2,6 +2,8 @@ package org.mediaplayer.view;
 
 import javazoom.jlgui.basicplayer.BasicPlayer;
 import javazoom.jlgui.basicplayer.BasicPlayerException;
+import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLightLaf;
 import org.mediaplayer.Main;
 import org.mediaplayer.core.MediaPlayer;
 import org.mediaplayer.core.PlaybackListener;
@@ -9,6 +11,7 @@ import org.mediaplayer.core.TrackInfo;
 import org.mediaplayer.listener.SwingPlaybackListener;
 import org.mediaplayer.model.AppSettings;
 import org.mediaplayer.model.AudioFiles;
+import org.mediaplayer.model.M3uPlaylist;
 import org.mediaplayer.model.PlaybackOrder;
 import org.mediaplayer.model.Playlist;
 import org.mediaplayer.model.RepeatMode;
@@ -21,6 +24,7 @@ import javax.swing.ActionMap;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
+import javax.swing.DropMode;
 import javax.swing.Icon;
 import javax.swing.InputMap;
 import javax.swing.JButton;
@@ -73,6 +77,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /** Main window of the player: playlist, transport controls and their wiring. */
@@ -82,6 +87,7 @@ public class MediaPlayerView extends JFrame {
     private static final String CARD_EMPTY = "empty";
     private static final long SEEK_STEP_MICROS = 5_000_000L;
     private static final int VOLUME_STEP = 5;
+    private static final DataFlavor TRACK_INDEX_FLAVOR = createTrackIndexFlavor();
 
     private final MediaPlayer mediaPlayer;
     private final AppSettings settings;
@@ -99,11 +105,12 @@ public class MediaPlayerView extends JFrame {
     private final CardLayout centerCards = new CardLayout();
     private final JPanel centerPanel = new JPanel(centerCards);
 
-    private final Color controlColor = colorOrDefault("Button.foreground", Color.DARK_GRAY);
-    private final Color accentColor = colorOrDefault("Component.accentColor", new Color(0x2F6FEB));
-    private final Icon playIcon;
-    private final Icon pauseIcon;
-
+    private Icon playIcon;
+    private Icon pauseIcon;
+    private JButton addFilesButton;
+    private JButton addFolderButton;
+    private JLabel volumeIconLabel;
+    private JLabel emptyStateLabel;
     private JButton playPauseButton;
     private JButton stopButton;
     private JButton previousButton;
@@ -111,6 +118,7 @@ public class MediaPlayerView extends JFrame {
     private JButton repeatButton;
     private JToggleButton shuffleButton;
     private JCheckBoxMenuItem shuffleMenuItem;
+    private JCheckBoxMenuItem darkThemeMenuItem;
     private boolean refreshingList;
     private boolean updatingPosition;
     private boolean shuttingDown;
@@ -121,8 +129,8 @@ public class MediaPlayerView extends JFrame {
         this.mediaPlayer = Objects.requireNonNull(mediaPlayer, "mediaPlayer");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.settingsPath = settingsPath;
-        this.playIcon = PlayerIcons.play(26, controlColor);
-        this.pauseIcon = PlayerIcons.pause(26, controlColor);
+        this.playIcon = PlayerIcons.play(26, controlColor());
+        this.pauseIcon = PlayerIcons.pause(26, controlColor());
 
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         setIconImages(List.of(PlayerIcons.appImage(32), PlayerIcons.appImage(64), PlayerIcons.appImage(128)));
@@ -180,10 +188,10 @@ public class MediaPlayerView extends JFrame {
         JPanel toolbar = new JPanel(new BorderLayout(8, 0));
 
         JPanel addGroup = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        JButton addFilesButton = new JButton("Добавить файлы", PlayerIcons.plus(16, controlColor));
+        addFilesButton = new JButton("Добавить файлы", PlayerIcons.plus(16, controlColor()));
         addFilesButton.setToolTipText("Добавить аудиофайлы в плейлист (Ctrl+O)");
         addFilesButton.addActionListener(event -> addFilesViaDialog());
-        JButton addFolderButton = new JButton("Добавить папку", PlayerIcons.folder(16, controlColor));
+        addFolderButton = new JButton("Добавить папку", PlayerIcons.folder(16, controlColor()));
         addFolderButton.setToolTipText("Добавить все аудиофайлы из папки (Ctrl+Shift+O)");
         addFolderButton.addActionListener(event -> addFolderViaDialog());
         nonFocusable(addFilesButton, addFolderButton);
@@ -195,11 +203,11 @@ public class MediaPlayerView extends JFrame {
         toolbar.add(addGroup, BorderLayout.WEST);
 
         JPanel volumeGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        JLabel volumeIcon = new JLabel(PlayerIcons.volume(16, controlColor));
+        volumeIconLabel = new JLabel(PlayerIcons.volume(16, controlColor()));
         volumeSlider.setPreferredSize(new Dimension(110, volumeSlider.getPreferredSize().height));
         volumeSlider.setToolTipText("Громкость (Ctrl+Up / Ctrl+Down)");
         volumeValueLabel.setPreferredSize(new Dimension(42, volumeValueLabel.getPreferredSize().height));
-        volumeGroup.add(volumeIcon);
+        volumeGroup.add(volumeIconLabel);
         volumeGroup.add(volumeSlider);
         volumeGroup.add(volumeValueLabel);
         toolbar.add(volumeGroup, BorderLayout.EAST);
@@ -211,15 +219,17 @@ public class MediaPlayerView extends JFrame {
         playlistView.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         playlistView.setFixedCellHeight(30);
         playlistView.setCellRenderer(new PlaylistCellRenderer());
+        playlistView.setDragEnabled(true);
+        playlistView.setDropMode(DropMode.INSERT);
         JScrollPane scrollPane = new JScrollPane(playlistView);
 
-        JLabel emptyState = new JLabel("<html><div style='text-align:center'><b>Плейлист пуст</b>"
+        emptyStateLabel = new JLabel("<html><div style='text-align:center'><b>Плейлист пуст</b>"
                 + "<br>Нажмите «Добавить файлы» или перетащите аудиофайлы в окно</div></html>",
                 SwingConstants.CENTER);
-        emptyState.setForeground(mutedColor());
+        emptyStateLabel.setForeground(mutedColor());
 
         centerPanel.add(scrollPane, CARD_LIST);
-        centerPanel.add(emptyState, CARD_EMPTY);
+        centerPanel.add(emptyStateLabel, CARD_EMPTY);
         return centerPanel;
     }
 
@@ -239,11 +249,11 @@ public class MediaPlayerView extends JFrame {
 
         JPanel controls = new JPanel(new BorderLayout());
         JPanel transport = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
-        previousButton = iconButton(PlayerIcons.previous(22, controlColor), "Предыдущий трек", this::skipPrevious);
+        previousButton = iconButton(PlayerIcons.previous(22, controlColor()), "Предыдущий трек", this::skipPrevious);
         playPauseButton = iconButton(playIcon, "Воспроизвести (Пробел)", this::togglePlayPause);
         playPauseButton.setPreferredSize(new Dimension(54, 42));
-        stopButton = iconButton(PlayerIcons.stop(20, controlColor), "Остановить", this::stopPlayback);
-        nextButton = iconButton(PlayerIcons.next(22, controlColor), "Следующий трек", this::skipNext);
+        stopButton = iconButton(PlayerIcons.stop(20, controlColor()), "Остановить", this::stopPlayback);
+        nextButton = iconButton(PlayerIcons.next(22, controlColor()), "Следующий трек", this::skipNext);
         transport.add(previousButton);
         transport.add(playPauseButton);
         transport.add(stopButton);
@@ -251,9 +261,9 @@ public class MediaPlayerView extends JFrame {
         controls.add(transport, BorderLayout.CENTER);
 
         JPanel modes = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        repeatButton = new JButton(PlayerIcons.repeat(16, controlColor));
+        repeatButton = new JButton(PlayerIcons.repeat(16, controlColor()));
         repeatButton.addActionListener(event -> cycleRepeatMode());
-        shuffleButton = new JToggleButton("Перемешать", PlayerIcons.shuffle(16, controlColor));
+        shuffleButton = new JToggleButton("Перемешать", PlayerIcons.shuffle(16, controlColor()));
         shuffleButton.setToolTipText("Перемешивание (Ctrl+M)");
         shuffleButton.addActionListener(event -> applyShuffle(shuffleButton.isSelected()));
         nonFocusable(repeatButton, shuffleButton);
@@ -270,6 +280,9 @@ public class MediaPlayerView extends JFrame {
         JMenu fileMenu = new JMenu("Файл");
         fileMenu.add(menuItem("Добавить файлы…", this::addFilesViaDialog));
         fileMenu.add(menuItem("Добавить папку…", this::addFolderViaDialog));
+        fileMenu.addSeparator();
+        fileMenu.add(menuItem("Открыть плейлист…", this::openPlaylistViaDialog));
+        fileMenu.add(menuItem("Сохранить плейлист…", this::savePlaylistViaDialog));
         fileMenu.addSeparator();
         fileMenu.add(menuItem("Очистить плейлист", this::clearPlaylist));
         fileMenu.addSeparator();
@@ -288,6 +301,12 @@ public class MediaPlayerView extends JFrame {
         shuffleMenuItem.addActionListener(event -> applyShuffle(shuffleMenuItem.isSelected()));
         playbackMenu.add(shuffleMenuItem);
         bar.add(playbackMenu);
+
+        JMenu viewMenu = new JMenu("Вид");
+        darkThemeMenuItem = new JCheckBoxMenuItem("Тёмная тема");
+        darkThemeMenuItem.addActionListener(event -> applyTheme(darkThemeMenuItem.isSelected()));
+        viewMenu.add(darkThemeMenuItem);
+        bar.add(viewMenu);
 
         JMenu helpMenu = new JMenu("Справка");
         helpMenu.add(menuItem("Горячие клавиши", this::showShortcuts));
@@ -349,6 +368,8 @@ public class MediaPlayerView extends JFrame {
         bindGlobal("SPACE", "playPause", this::togglePlayPause);
         bindGlobal("ctrl O", "addFiles", this::addFilesViaDialog);
         bindGlobal("ctrl shift O", "addFolder", this::addFolderViaDialog);
+        bindGlobal("ctrl P", "openPlaylist", this::openPlaylistViaDialog);
+        bindGlobal("ctrl S", "savePlaylist", this::savePlaylistViaDialog);
         bindGlobal("ctrl R", "cycleRepeat", this::cycleRepeatMode);
         bindGlobal("ctrl M", "toggleShuffle", () -> applyShuffle(!playbackOrder.isShuffle()));
         bindGlobal("DELETE", "removeSelected", this::removeSelected);
@@ -400,6 +421,7 @@ public class MediaPlayerView extends JFrame {
         playbackOrder.setRepeatMode(settings.getRepeatMode());
         applyShuffle(settings.isShuffle());
         updateRepeatControls();
+        darkThemeMenuItem.setSelected(settings.isDarkTheme());
 
         List<File> existing = new ArrayList<>();
         for (File file : settings.getPlaylist()) {
@@ -600,6 +622,97 @@ public class MediaPlayerView extends JFrame {
         }
         settings.setLastDirectory(selected);
         addFiles(List.of(selected));
+    }
+
+    private void openPlaylistViaDialog() {
+        JFileChooser chooser = createChooser("Открыть плейлист");
+        chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+        chooser.setMultiSelectionEnabled(false);
+        chooser.addChoosableFileFilter(new FileNameExtensionFilter("Плейлисты (M3U, M3U8)", "m3u", "m3u8"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File selected = chooser.getSelectedFile();
+        if (selected == null) {
+            return;
+        }
+        rememberDirectory(chooser);
+        List<File> entries;
+        try {
+            entries = M3uPlaylist.read(selected.toPath());
+        } catch (IOException | RuntimeException exception) {
+            showError("Не удалось открыть плейлист «" + selected.getName() + "»", exception);
+            return;
+        }
+        List<File> tracks = AudioFiles.collect(entries);
+        if (tracks.isEmpty()) {
+            showHint("В файле плейлиста не найдено доступных аудиофайлов.");
+            return;
+        }
+        boolean replace = playlist.isEmpty();
+        if (!replace) {
+            int answer = JOptionPane.showConfirmDialog(this,
+                    "Заменить текущий плейлист списком из «" + selected.getName() + "»?\n"
+                            + "Выберите «Нет», чтобы добавить треки в конец.",
+                    "Открыть плейлист", JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+            if (answer == JOptionPane.CANCEL_OPTION || answer == JOptionPane.CLOSED_OPTION) {
+                return;
+            }
+            replace = answer == JOptionPane.YES_OPTION;
+        }
+        if (replace && !playlist.isEmpty()) {
+            playbackEpoch++;
+            try {
+                mediaPlayer.stopAndReset();
+            } catch (BasicPlayerException exception) {
+                showError("Не удалось остановить воспроизведение", exception);
+            }
+            playlist.clear();
+            playbackOrder.resetShuffleHistory();
+            refreshPlaylistView();
+            resetTransportUi();
+        }
+        addFiles(tracks);
+    }
+
+    private void savePlaylistViaDialog() {
+        if (playlist.isEmpty()) {
+            showHint("Плейлист пуст, сохранять нечего.");
+            return;
+        }
+        JFileChooser chooser = createChooser("Сохранить плейлист");
+        chooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
+        chooser.setMultiSelectionEnabled(false);
+        chooser.addChoosableFileFilter(new FileNameExtensionFilter("Плейлисты (M3U, M3U8)", "m3u", "m3u8"));
+        File startDirectory = settings.getLastDirectory();
+        if (startDirectory == null) {
+            startDirectory = new File(System.getProperty("user.home"));
+        }
+        chooser.setSelectedFile(new File(startDirectory, "playlist.m3u"));
+        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File selected = chooser.getSelectedFile();
+        if (selected == null) {
+            return;
+        }
+        if (!M3uPlaylist.isPlaylistFile(selected)) {
+            selected = new File(selected.getParentFile(), selected.getName() + ".m3u");
+        }
+        if (selected.exists()) {
+            int answer = JOptionPane.showConfirmDialog(this,
+                    "Файл «" + selected.getName() + "» уже существует. Перезаписать?",
+                    "Сохранить плейлист", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (answer != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        try {
+            M3uPlaylist.write(selected.toPath(), playlist.getTracks());
+            rememberDirectory(chooser);
+        } catch (IOException | RuntimeException exception) {
+            showError("Не удалось сохранить плейлист «" + selected.getName() + "»", exception);
+        }
     }
 
     private JFileChooser createChooser(String title) {
@@ -877,6 +990,7 @@ public class MediaPlayerView extends JFrame {
         settings.setVolume(volumeSlider.getValue());
         settings.setRepeatMode(playbackOrder.getRepeatMode());
         settings.setShuffle(playbackOrder.isShuffle());
+        settings.setDarkTheme(darkThemeMenuItem.isSelected());
         settings.setPlaylist(playlist.getTracks());
         int selectedIndex = playlistView.getSelectedIndex();
         settings.setSelectedIndex(Math.max(0, selectedIndex >= 0 ? selectedIndex : playlist.currentIndex()));
@@ -893,6 +1007,48 @@ public class MediaPlayerView extends JFrame {
         }
     }
 
+    // --- theme ---
+
+    private void applyTheme(boolean dark) {
+        try {
+            if (dark) {
+                FlatDarkLaf.setup();
+            } else {
+                FlatLightLaf.setup();
+            }
+        } catch (RuntimeException exception) {
+            LOG.warn("Cannot switch theme", exception);
+            showError("Не удалось переключить тему", exception);
+            darkThemeMenuItem.setSelected(!dark);
+            return;
+        }
+        SwingUtilities.updateComponentTreeUI(this);
+        refreshThemeIcons();
+        refreshState();
+        repaint();
+    }
+
+    private void refreshThemeIcons() {
+        Color control = controlColor();
+        playIcon = PlayerIcons.play(26, control);
+        pauseIcon = PlayerIcons.pause(26, control);
+        addFilesButton.setIcon(PlayerIcons.plus(16, control));
+        addFolderButton.setIcon(PlayerIcons.folder(16, control));
+        volumeIconLabel.setIcon(PlayerIcons.volume(16, control));
+        previousButton.setIcon(PlayerIcons.previous(22, control));
+        stopButton.setIcon(PlayerIcons.stop(20, control));
+        nextButton.setIcon(PlayerIcons.next(22, control));
+        repeatButton.setIcon(PlayerIcons.repeat(16, control));
+        shuffleButton.setIcon(PlayerIcons.shuffle(16, control));
+        countLabel.setForeground(mutedColor());
+        countLabel.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
+        emptyStateLabel.setForeground(mutedColor());
+        trackTitleLabel.setFont(trackTitleLabel.getFont().deriveFont(Font.BOLD, 15f));
+        timeLabel.setFont(timeLabel.getFont().deriveFont(12f));
+        playPauseButton.setIcon(mediaPlayer.getStatus() == BasicPlayer.PLAYING ? pauseIcon : playIcon);
+        playlistView.repaint();
+    }
+
     // --- dialogs ---
 
     private void showShortcuts() {
@@ -903,6 +1059,8 @@ public class MediaPlayerView extends JFrame {
                 + "Ctrl+Up / Ctrl+Down - громкость ±5%<br>"
                 + "Ctrl+O - добавить файлы<br>"
                 + "Ctrl+Shift+O - добавить папку<br>"
+                + "Ctrl+P - открыть плейлист M3U<br>"
+                + "Ctrl+S - сохранить плейлист M3U<br>"
                 + "Enter - воспроизвести выбранный трек<br>"
                 + "Delete - удалить трек из плейлиста<br>"
                 + "Ctrl+R - сменить режим повтора<br>"
@@ -918,7 +1076,7 @@ public class MediaPlayerView extends JFrame {
                 + "<b>" + Main.APP_NAME + " " + Main.version() + "</b><br><br>"
                 + "Музыкальный плеер на Java Swing и BasicPlayer.<br>"
                 + "Поддерживаемые форматы: MP3, WAV, AIFF, AU.<br><br>"
-                + "Плейлист, громкость, режим повтора и размер окна сохраняются между запусками."
+                + "Тема, плейлист, громкость, режим повтора и размер окна сохраняются между запусками."
                 + "</body></html>";
         JOptionPane.showMessageDialog(this, text, "О программе", JOptionPane.INFORMATION_MESSAGE);
     }
@@ -964,6 +1122,14 @@ public class MediaPlayerView extends JFrame {
         return color != null ? color : Color.GRAY;
     }
 
+    private Color controlColor() {
+        return colorOrDefault("Button.foreground", Color.DARK_GRAY);
+    }
+
+    private Color accentColor() {
+        return colorOrDefault("Component.accentColor", new Color(0x2F6FEB));
+    }
+
     private static Color colorOrDefault(String key, Color fallback) {
         Color color = UIManager.getColor(key);
         return color != null ? color : fallback;
@@ -984,7 +1150,7 @@ public class MediaPlayerView extends JFrame {
                 label.setText((index + 1) + ". " + file.getName());
                 if (file.equals(mediaPlayer.getCurrentTrack())) {
                     label.setFont(list.getFont().deriveFont(Font.BOLD));
-                    Color marker = isSelected ? list.getSelectionForeground() : accentColor;
+                    Color marker = isSelected ? list.getSelectionForeground() : accentColor();
                     label.setIcon(PlayerIcons.play(11, marker));
                 }
             }
@@ -992,27 +1158,112 @@ public class MediaPlayerView extends JFrame {
         }
     }
 
+    private static DataFlavor createTrackIndexFlavor() {
+        try {
+            return new DataFlavor(DataFlavor.javaJVMLocalObjectMimeType + ";class=" + Integer.class.getName());
+        } catch (ClassNotFoundException exception) {
+            throw new IllegalStateException("Track index data flavor is unavailable", exception);
+        }
+    }
+
     private final class FileDropHandler extends TransferHandler {
         @Override
+        public int getSourceActions(JComponent component) {
+            return component == playlistView ? MOVE : NONE;
+        }
+
+        @Override
+        protected Transferable createTransferable(JComponent component) {
+            if (component != playlistView) {
+                return null;
+            }
+            int index = playlistView.getSelectedIndex();
+            return index >= 0 ? new TrackIndexTransferable(index) : null;
+        }
+
+        @Override
         public boolean canImport(TransferSupport support) {
-            return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+            if (support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                return true;
+            }
+            return support.getComponent() == playlistView && support.isDrop()
+                    && support.isDataFlavorSupported(TRACK_INDEX_FLAVOR);
         }
 
         @Override
         public boolean importData(TransferSupport support) {
-            if (!canImport(support)) {
-                return false;
+            if (support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                try {
+                    Transferable transferable = support.getTransferable();
+                    @SuppressWarnings("unchecked")
+                    List<File> files = (List<File>) transferable.getTransferData(DataFlavor.javaFileListFlavor);
+                    addFiles(files);
+                    return true;
+                } catch (UnsupportedFlavorException | IOException exception) {
+                    showError("Не удалось добавить перетащенные файлы", exception);
+                    return false;
+                }
             }
+            if (support.getComponent() == playlistView && support.isDrop()
+                    && support.isDataFlavorSupported(TRACK_INDEX_FLAVOR)) {
+                return moveDraggedTrack(support);
+            }
+            return false;
+        }
+
+        private boolean moveDraggedTrack(TransferSupport support) {
             try {
-                Transferable transferable = support.getTransferable();
-                @SuppressWarnings("unchecked")
-                List<File> files = (List<File>) transferable.getTransferData(DataFlavor.javaFileListFlavor);
-                addFiles(files);
+                int from = (Integer) support.getTransferable().getTransferData(TRACK_INDEX_FLAVOR);
+                JList.DropLocation location = (JList.DropLocation) support.getDropLocation();
+                int insertIndex = location.getIndex();
+                if (insertIndex < 0) {
+                    insertIndex = playlist.size();
+                }
+                int to = insertIndex > from ? insertIndex - 1 : insertIndex;
+                if (to < 0 || to >= playlist.size()) {
+                    return false;
+                }
+                if (to == from) {
+                    return true;
+                }
+                if (!playlist.move(from, to)) {
+                    return false;
+                }
+                playbackOrder.resetShuffleHistory();
+                refreshPlaylistView();
+                playlistView.setSelectedIndex(to);
+                playlistView.ensureIndexIsVisible(to);
                 return true;
-            } catch (UnsupportedFlavorException | IOException exception) {
-                showError("Не удалось добавить перетащенные файлы", exception);
+            } catch (UnsupportedFlavorException | IOException | ClassCastException exception) {
+                LOG.debug("Cannot reorder the dragged track", exception);
                 return false;
             }
+        }
+    }
+
+    private static final class TrackIndexTransferable implements Transferable {
+        private final int index;
+
+        private TrackIndexTransferable(int index) {
+            this.index = index;
+        }
+
+        @Override
+        public DataFlavor[] getTransferDataFlavors() {
+            return new DataFlavor[]{TRACK_INDEX_FLAVOR};
+        }
+
+        @Override
+        public boolean isDataFlavorSupported(DataFlavor flavor) {
+            return TRACK_INDEX_FLAVOR.equals(flavor);
+        }
+
+        @Override
+        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+            if (!isDataFlavorSupported(flavor)) {
+                throw new UnsupportedFlavorException(flavor);
+            }
+            return index;
         }
     }
 }

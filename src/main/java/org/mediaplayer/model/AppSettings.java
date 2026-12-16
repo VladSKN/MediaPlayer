@@ -87,6 +87,14 @@ public final class AppSettings {
         properties.setProperty("shuffle", String.valueOf(shuffle));
     }
 
+    public boolean isDarkTheme() {
+        return "dark".equalsIgnoreCase(properties.getProperty("theme", "light"));
+    }
+
+    public void setDarkTheme(boolean darkTheme) {
+        properties.setProperty("theme", darkTheme ? "dark" : "light");
+    }
+
     public int getSelectedIndex() {
         return Math.max(0, parseInt(properties.getProperty("playlist.selected"), 0));
     }

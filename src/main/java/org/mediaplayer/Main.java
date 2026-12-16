@@ -1,5 +1,6 @@
 package org.mediaplayer;
 
+import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import org.mediaplayer.core.MediaPlayer;
 import org.mediaplayer.model.AppSettings;
@@ -16,7 +17,7 @@ import java.util.List;
 /** Application entry point. */
 public final class Main {
     public static final String APP_NAME = "MediaPlayer";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.1.0";
 
     private Main() {
     }
@@ -31,7 +32,13 @@ public final class Main {
             System.exit(1);
         }
 
-        FlatLightLaf.setup();
+        Path settingsPath = AppSettings.defaultPath();
+        AppSettings startupSettings = AppSettings.load(settingsPath);
+        if (startupSettings.isDarkTheme()) {
+            FlatDarkLaf.setup();
+        } else {
+            FlatLightLaf.setup();
+        }
 
         List<File> startupInputs = new ArrayList<>();
         for (String arg : args) {
@@ -43,10 +50,8 @@ public final class Main {
         }
 
         SwingUtilities.invokeLater(() -> {
-            Path settingsPath = AppSettings.defaultPath();
-            AppSettings settings = AppSettings.load(settingsPath);
             MediaPlayer mediaPlayer = new MediaPlayer();
-            MediaPlayerView view = new MediaPlayerView(mediaPlayer, settings, settingsPath);
+            MediaPlayerView view = new MediaPlayerView(mediaPlayer, startupSettings, settingsPath);
             if (!startupTracks.isEmpty()) {
                 view.addTracks(startupTracks);
             }

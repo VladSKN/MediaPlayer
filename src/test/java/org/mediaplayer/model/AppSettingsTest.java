@@ -27,6 +27,7 @@ class AppSettingsTest {
         settings.setVolume(42);
         settings.setRepeatMode(RepeatMode.ONE);
         settings.setShuffle(true);
+        settings.setDarkTheme(true);
         settings.setSelectedIndex(1);
         settings.setPlaylist(List.of(first, second));
         settings.setLastDirectory(tempDir.toFile());
@@ -38,6 +39,7 @@ class AppSettingsTest {
         assertEquals(42, loaded.getVolume());
         assertEquals(RepeatMode.ONE, loaded.getRepeatMode());
         assertTrue(loaded.isShuffle());
+        assertTrue(loaded.isDarkTheme());
         assertEquals(1, loaded.getSelectedIndex());
         assertEquals(List.of(first, second), loaded.getPlaylist());
         assertEquals(tempDir.toFile(), loaded.getLastDirectory());
@@ -51,6 +53,7 @@ class AppSettingsTest {
         assertEquals(AppSettings.DEFAULT_VOLUME, settings.getVolume());
         assertEquals(RepeatMode.OFF, settings.getRepeatMode());
         assertFalse(settings.isShuffle());
+        assertFalse(settings.isDarkTheme());
         assertEquals(0, settings.getSelectedIndex());
         assertTrue(settings.getPlaylist().isEmpty());
         assertNull(settings.getLastDirectory());
@@ -61,7 +64,7 @@ class AppSettingsTest {
     void invalidValuesAreReplacedWithDefaults() throws Exception {
         Path settingsFile = tempDir.resolve("broken.properties");
         Files.writeString(settingsFile,
-                "volume=abc\nrepeatMode=UNKNOWN\nshuffle=maybe\nplaylist.selected=-5\n"
+                "volume=abc\nrepeatMode=UNKNOWN\nshuffle=maybe\ntheme=neon\nplaylist.selected=-5\n"
                         + "playlist=\n\n  \nwindow.bounds=1,2,3\nlastDirectory=/does/not/exist\n");
 
         AppSettings settings = AppSettings.load(settingsFile);
@@ -69,6 +72,7 @@ class AppSettingsTest {
         assertEquals(AppSettings.DEFAULT_VOLUME, settings.getVolume());
         assertEquals(RepeatMode.OFF, settings.getRepeatMode());
         assertFalse(settings.isShuffle());
+        assertFalse(settings.isDarkTheme());
         assertEquals(0, settings.getSelectedIndex());
         assertTrue(settings.getPlaylist().isEmpty());
         assertNull(settings.getWindowBounds());

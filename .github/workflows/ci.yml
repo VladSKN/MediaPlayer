@@ -21,4 +21,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: media-player-jar
-          path: target/media-player-1.0.0.jar
+          path: target/media-player-1.1.0.jar
